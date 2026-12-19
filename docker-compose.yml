@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: store_chat_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-store_analytics}
+      POSTGRES_USER: ${POSTGRES_USER:-store_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-store_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-store_admin} -d ${POSTGRES_DB:-store_analytics}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  adminer:
+    image: adminer:4.8.1
+    container_name: store_chat_adminer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "${ADMINER_PORT:-8080}:8080"
+
+  # Optional: start with `docker-compose --profile postgrest up -d` if using PostgREST HTTP mode
+  postgrest:
+    image: postgrest/postgrest:v12.2.3
+    container_name: store_chat_postgrest
+    profiles: ["postgrest"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGREST_DB_URI: ${PGREST_DB_URI:-postgresql://pgrst_authenticator:pgrst_auth_password@postgres:5432/store_analytics}
+      PGREST_DB_SCHEMAS: ${PGREST_DB_SCHEMAS:-api}
+      PGREST_DB_ANON_ROLE: ${PGREST_DB_ANON_ROLE:-pgrst_anon}
+      PGREST_JWT_SECRET: ${PGREST_JWT_SECRET:-dev_only_super_secret_jwt_key_min_32_chars_long}
+      PGREST_OPENAPI_SERVER_PROXY_URI: http://localhost:${POSTGREST_PORT:-3001}
+    ports:
+      - "${POSTGREST_PORT:-3001}:3000"
+
+volumes:
+  pg_data:
